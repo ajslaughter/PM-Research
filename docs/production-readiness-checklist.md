@@ -172,7 +172,7 @@ Each item includes:
 
 **Mapped files/routes:**
 - High-load pages (`/watchlist`, `/research`, `/pm-live`)
-- API endpoints (`/api/prices`, `/api/market-map`, `/api/live-feed`)
+- API endpoints (`/api/prices`, `/api/market-map`, `/api/historical`)
 
 **Success criteria:**
 - P95 latency targets documented and monitored.

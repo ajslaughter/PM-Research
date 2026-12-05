@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import { Loader2, ChevronLeft, ChevronRight, AlertTriangle, TrendingUp, TrendingDown } from "lucide-react";
+import { Loader2, ChevronLeft, ChevronRight } from "lucide-react";
 import {
     ResponsiveContainer,
     LineChart,
@@ -10,6 +10,7 @@ import {
     YAxis,
     Tooltip,
 } from "recharts";
+import { directionClass, formatPct } from "@/lib/format";
 
 interface MacroQuote {
     symbol: string;
@@ -37,29 +38,61 @@ interface MacroData {
     timestamp: string;
 }
 
-const CATEGORY_LABELS: Record<string, { label: string; icon: string }> = {
-    indices: { label: "Indices", icon: "📊" },
-    yields: { label: "Yields", icon: "📈" },
-    risk: { label: "Volatility", icon: "⚡" },
-    commodities: { label: "Commodities", icon: "🛢️" },
-    currency: { label: "Currency", icon: "💵" },
-    crypto: { label: "Crypto", icon: "₿" },
+const CATEGORY_LABELS: Record<string, string> = {
+    indices: "Indices",
+    commodities: "Commodities",
+    currency: "Currency",
+    crypto: "Crypto",
 };
 
-const RISK_COLORS: Record<string, string> = {
-    low: "text-pm-green",
-    moderate: "text-yellow-400",
-    elevated: "text-orange-400",
-    extreme: "text-pm-red",
+/**
+ * VIX gauge: 10 to 50, with the same zone edges the macro route uses for riskLevel
+ * (under 15 low, under 20 moderate, under 30 elevated, otherwise extreme).
+ */
+const VIX_MIN = 10;
+const VIX_MAX = 50;
+const VIX_ZONES = [
+    { from: 10, to: 15, label: "Low" },
+    { from: 15, to: 20, label: "Moderate" },
+    { from: 20, to: 30, label: "Elevated" },
+    { from: 30, to: 50, label: "Extreme" },
+];
+const vixPosition = (v: number) => ((Math.min(Math.max(v, VIX_MIN), VIX_MAX) - VIX_MIN) / (VIX_MAX - VIX_MIN)) * 100;
+
+/**
+ * Release importance is graded in neutrals: on this site red and green only ever
+ * mean a price went down or up.
+ */
+const IMPACT_DOT: Record<string, string> = {
+    high: "bg-pm-text",
+    medium: "bg-pm-muted",
+    low: "bg-pm-subtle/60",
 };
+
+/** Today's date in New York, as YYYY-MM-DD (the calendar lists US releases). */
+function todayInNewYork(): string {
+    return new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/New_York",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+    }).format(new Date());
+}
+
+function formatQuote(cat: string, price: number): string {
+    if (cat === "crypto") return `$${price.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+    if (cat === "yields") return `${price.toFixed(2)}%`;
+    if (price >= 1000) return price.toLocaleString("en-US", { maximumFractionDigits: 2 });
+    return price.toFixed(2);
+}
 
 export function MacroAgent() {
     const [loading, setLoading] = useState(true);
     const [macroData, setMacroData] = useState<MacroData | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [calendarMonth, setCalendarMonth] = useState(() => {
-        const now = new Date();
-        return { year: now.getFullYear(), month: now.getMonth() };
+        const [year, month] = todayInNewYork().split("-").map(Number);
+        return { year, month: month - 1 };
     });
     const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
@@ -73,11 +106,11 @@ export function MacroAgent() {
 
         try {
             const res = await fetch("/api/agents/macro");
-            if (!res.ok) throw new Error("Failed to fetch macro data");
+            if (!res.ok) throw new Error("Macro data isn't available right now.");
             const json: MacroData = await res.json();
             setMacroData(json);
-        } catch (err: any) {
-            setError(err.message);
+        } catch {
+            setError("Macro data isn't available right now.");
         } finally {
             setLoading(false);
         }
@@ -108,23 +141,25 @@ export function MacroAgent() {
         return map;
     }, [macroData?.calendar]);
 
-    const todayStr = new Date().toISOString().split("T")[0];
+    const todayStr = todayInNewYork();
     const monthLabel = new Date(calendarMonth.year, calendarMonth.month).toLocaleString("en-US", { month: "long", year: "numeric" });
 
     if (loading) {
         return (
-            <div className="flex items-center justify-center py-16 gap-3">
-                <Loader2 className="w-5 h-5 animate-spin text-pm-gold" />
-                <span className="text-sm text-pm-muted font-mono">Loading macro dashboard...</span>
+            <div className="flex items-center justify-center py-16 gap-3 text-pm-muted">
+                <Loader2 className="w-5 h-5 animate-spin" />
+                <span className="text-sm">Loading macro dashboard…</span>
             </div>
         );
     }
 
     if (error || !macroData) {
         return (
-            <div className="bg-pm-red/5 border border-pm-red/20 rounded-lg px-4 py-3">
-                <p className="text-sm text-pm-red font-mono">{error || "No data"}</p>
-                <button onClick={fetchMacro} className="text-xs text-pm-muted underline mt-2">Retry</button>
+            <div className="rounded-lg border border-pm-border bg-pm-black/30 px-4 py-6 text-center">
+                <p className="text-sm text-pm-muted">{error || "Macro data isn't available right now."}</p>
+                <button onClick={fetchMacro} className="btn-secondary mt-4 py-2 text-sm">
+                    Try again
+                </button>
             </div>
         );
     }
@@ -133,68 +168,57 @@ export function MacroAgent() {
 
     return (
         <div className="space-y-6">
-            {/* Market Overview Grid */}
-            {["indices", "commodities", "currency", "crypto"].map((cat) => {
+            {/* Market overview */}
+            {Object.keys(CATEGORY_LABELS).map((cat) => {
                 const items = macroData.data[cat];
                 if (!items?.length) return null;
-                const meta = CATEGORY_LABELS[cat];
                 return (
-                    <div key={cat}>
-                        <div className="text-[10px] font-mono text-pm-muted uppercase tracking-wider mb-2">
-                            {meta.icon} {meta.label}
-                        </div>
+                    <section key={cat} aria-label={CATEGORY_LABELS[cat]}>
+                        <h3 className="text-xs font-medium text-pm-muted mb-2">{CATEGORY_LABELS[cat]}</h3>
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
                             {items.map((q) => (
-                                <div key={q.symbol} className="bg-pm-black/30 border border-pm-border/20 rounded-lg px-3 py-2.5">
-                                    <div className="text-[10px] text-pm-muted font-mono truncate">{q.name}</div>
-                                    <div className="flex items-baseline gap-2 mt-0.5">
-                                        <span className="text-sm font-mono font-semibold text-pm-text">
-                                            {cat === "crypto" ? `$${q.price.toLocaleString(undefined, { maximumFractionDigits: 0 })}` :
-                                             cat === "yields" ? `${q.price.toFixed(2)}%` :
-                                             q.price >= 1000 ? q.price.toLocaleString(undefined, { maximumFractionDigits: 2 }) :
-                                             q.price.toFixed(2)}
-                                        </span>
-                                        <span className={`text-[11px] font-mono font-semibold ${q.changePercent >= 0 ? "text-pm-green" : "text-pm-red"}`}>
-                                            {q.changePercent >= 0 ? "+" : ""}{q.changePercent.toFixed(2)}%
+                                <div key={q.symbol} className="bg-pm-black/30 border border-pm-border/60 rounded-lg px-3 py-2.5">
+                                    <div className="text-xs text-pm-muted truncate">{q.name}</div>
+                                    <div className="flex flex-wrap items-baseline gap-x-2 mt-0.5">
+                                        <span className="type-data text-sm font-semibold text-pm-text">{formatQuote(cat, q.price)}</span>
+                                        <span className={`type-data text-xs font-semibold ${directionClass(q.changePercent)}`}>
+                                            {formatPct(q.changePercent)}
                                         </span>
                                     </div>
                                 </div>
                             ))}
                         </div>
-                    </div>
+                    </section>
                 );
             })}
 
-            {/* Yield Curve + VIX Row */}
+            {/* Yield curve + VIX */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Yield Curve */}
-                <div className="bg-pm-black/30 border border-pm-border/30 rounded-lg overflow-hidden">
-                    <div className="px-4 py-2.5 border-b border-pm-border/20">
-                        <span className="text-[10px] font-mono text-pm-muted uppercase tracking-wider">Treasury Yield Curve</span>
-                    </div>
-                    <div className="p-2" style={{ height: 180 }}>
+                <section className="bg-pm-black/30 border border-pm-border/60 rounded-lg overflow-hidden" aria-label="Treasury yield curve">
+                    <h3 className="px-4 py-2.5 border-b border-pm-border/60 text-xs font-medium text-pm-muted">Treasury yield curve</h3>
+                    <div className="p-2 h-[180px]">
                         <ResponsiveContainer width="100%" height="100%">
-                            <LineChart data={macroData.yieldCurve} margin={{ top: 10, right: 20, bottom: 5, left: 10 }}>
+                            <LineChart data={macroData.yieldCurve} margin={{ top: 10, right: 20, bottom: 5, left: 4 }}>
                                 <XAxis
                                     dataKey="maturity"
-                                    tick={{ fill: "#6b7280", fontSize: 10 }}
+                                    tick={{ fill: "#6C7581", fontSize: 11 }}
                                     tickLine={false}
-                                    axisLine={{ stroke: "#374151" }}
+                                    axisLine={{ stroke: "#262D36" }}
                                 />
                                 <YAxis
-                                    tick={{ fill: "#6b7280", fontSize: 10 }}
+                                    tick={{ fill: "#6C7581", fontSize: 11 }}
                                     tickLine={false}
                                     axisLine={false}
                                     tickFormatter={(v: number) => `${v.toFixed(1)}%`}
-                                    width={45}
+                                    width={44}
                                     domain={["auto", "auto"]}
                                 />
                                 <Tooltip
                                     content={({ active, payload }) => {
                                         if (!active || !payload?.length) return null;
                                         return (
-                                            <div className="bg-pm-charcoal border border-pm-border rounded px-2 py-1">
-                                                <span className="text-xs font-mono text-pm-text">
+                                            <div className="bg-pm-black/95 border border-pm-border rounded px-2 py-1">
+                                                <span className="type-data text-xs text-pm-text">
                                                     {payload[0].payload.maturity}: {(payload[0].value as number).toFixed(3)}%
                                                 </span>
                                             </div>
@@ -205,93 +229,110 @@ export function MacroAgent() {
                                     type="monotone"
                                     dataKey="value"
                                     stroke="#E9B949"
-                                    strokeWidth={2.5}
-                                    dot={{ fill: "#E9B949", r: 4 }}
+                                    strokeWidth={2}
+                                    dot={{ fill: "#E9B949", r: 3.5 }}
+                                    isAnimationActive={false}
                                 />
                             </LineChart>
                         </ResponsiveContainer>
                     </div>
-                </div>
+                </section>
 
-                {/* VIX / Risk Gauge */}
-                <div className="bg-pm-black/30 border border-pm-border/30 rounded-lg overflow-hidden">
-                    <div className="px-4 py-2.5 border-b border-pm-border/20">
-                        <span className="text-[10px] font-mono text-pm-muted uppercase tracking-wider">Risk Gauge</span>
-                    </div>
-                    <div className="p-4 flex flex-col items-center justify-center" style={{ height: 180 }}>
-                        {vix && (
+                <section className="bg-pm-black/30 border border-pm-border/60 rounded-lg overflow-hidden" aria-label="Volatility">
+                    <h3 className="px-4 py-2.5 border-b border-pm-border/60 text-xs font-medium text-pm-muted">Volatility (VIX)</h3>
+                    <div className="px-5 py-4 h-[180px] flex flex-col justify-center">
+                        {vix ? (
                             <>
-                                <div className="text-[10px] text-pm-muted font-mono uppercase mb-1">VIX</div>
-                                <div className={`text-4xl font-bold font-mono ${RISK_COLORS[macroData.riskLevel] || "text-pm-muted"}`}>
-                                    {vix.price.toFixed(2)}
+                                <div className="flex items-baseline justify-between gap-3">
+                                    <p>
+                                        <span className="type-display font-bold text-4xl text-pm-text">{vix.price.toFixed(2)}</span>
+                                        <span className={`ml-2 type-data text-sm font-semibold ${directionClass(vix.changePercent)}`}>
+                                            {formatPct(vix.changePercent)}
+                                        </span>
+                                    </p>
+                                    <p className="text-sm font-semibold text-pm-text capitalize">{macroData.riskLevel}</p>
                                 </div>
-                                <div className={`text-xs font-mono font-semibold mt-1 ${vix.changePercent >= 0 ? "text-pm-red" : "text-pm-green"}`}>
-                                    {vix.changePercent >= 0 ? "+" : ""}{vix.changePercent.toFixed(2)}%
-                                </div>
-                                <div className={`text-xs font-mono font-semibold uppercase mt-3 px-3 py-1 rounded-full ${
-                                    macroData.riskLevel === "low" ? "bg-pm-green/10 text-pm-green" :
-                                    macroData.riskLevel === "moderate" ? "bg-yellow-400/10 text-yellow-400" :
-                                    macroData.riskLevel === "elevated" ? "bg-orange-400/10 text-orange-400" :
-                                    "bg-pm-red/10 text-pm-red"
-                                }`}>
-                                    {macroData.riskLevel}
-                                </div>
-                                {/* VIX Scale Bar */}
-                                <div className="w-full mt-3 relative">
-                                    <div className="h-1.5 rounded-full bg-gradient-to-r from-pm-green via-yellow-400 via-orange-400 to-pm-red" />
+
+                                {/* Scale: neutral zones, the reading marked in gold */}
+                                <div className="mt-5 relative" aria-hidden>
+                                    <div className="flex h-1.5 gap-0.5">
+                                        {VIX_ZONES.map((z, i) => (
+                                            <div
+                                                key={z.label}
+                                                className="rounded-full"
+                                                style={{
+                                                    width: `${((z.to - z.from) / (VIX_MAX - VIX_MIN)) * 100}%`,
+                                                    backgroundColor: ["#262D36", "#343C47", "#46505C", "#5B6672"][i],
+                                                }}
+                                            />
+                                        ))}
+                                    </div>
                                     <div
-                                        className="absolute top-0 w-0.5 h-3 bg-white rounded -translate-x-1/2 -translate-y-[3px]"
-                                        style={{ left: `${Math.min(Math.max((vix.price / 50) * 100, 2), 98)}%` }}
+                                        className="absolute -top-1 w-1 h-3.5 rounded-full bg-pm-gold -translate-x-1/2"
+                                        style={{ left: `${vixPosition(vix.price)}%` }}
                                     />
-                                    <div className="flex justify-between mt-1">
-                                        <span className="text-[8px] text-pm-subtle font-mono">10</span>
-                                        <span className="text-[8px] text-pm-subtle font-mono">20</span>
-                                        <span className="text-[8px] text-pm-subtle font-mono">30</span>
-                                        <span className="text-[8px] text-pm-subtle font-mono">40</span>
-                                        <span className="text-[8px] text-pm-subtle font-mono">50</span>
+                                    <div className="relative h-4 mt-1.5 text-[10px] text-pm-subtle type-data">
+                                        {[10, 15, 20, 30, 50].map((tick) => (
+                                            <span
+                                                key={tick}
+                                                className={`absolute ${tick === VIX_MIN ? "" : tick === VIX_MAX ? "-translate-x-full" : "-translate-x-1/2"}`}
+                                                style={{ left: `${vixPosition(tick)}%` }}
+                                            >
+                                                {tick}
+                                            </span>
+                                        ))}
                                     </div>
                                 </div>
+                                <p className="mt-1 text-xs text-pm-subtle">
+                                    Under 15 low, 15–20 moderate, 20–30 elevated, 30+ extreme.
+                                </p>
                             </>
+                        ) : (
+                            <p className="text-sm text-pm-muted text-center">VIX isn&apos;t available right now.</p>
                         )}
                     </div>
-                </div>
+                </section>
             </div>
 
-            {/* Economic Calendar */}
-            <div className="bg-pm-black/30 border border-pm-border/30 rounded-lg overflow-hidden">
-                <div className="px-4 py-3 border-b border-pm-border/20 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                        <span className="text-sm font-semibold text-pm-text">Economic calendar</span>
-                        <span className="hidden sm:inline text-xs text-pm-subtle">Release dates from the Fed, BLS and BEA</span>
+            {/* Economic calendar */}
+            <section className="bg-pm-black/30 border border-pm-border/60 rounded-lg overflow-hidden" aria-label="Economic calendar">
+                <div className="px-4 py-3 border-b border-pm-border/60 flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                        <h3 className="text-sm font-semibold text-pm-text">Economic calendar</h3>
+                        <p className="text-xs text-pm-subtle">Release dates from the Fed, BLS and BEA</p>
                     </div>
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-1">
                         <button
+                            type="button"
+                            aria-label="Previous month"
                             onClick={() => setCalendarMonth((p) => {
                                 const m = p.month - 1;
                                 return m < 0 ? { year: p.year - 1, month: 11 } : { ...p, month: m };
                             })}
-                            className="text-pm-muted hover:text-pm-text transition-colors"
+                            className="p-2 rounded-md text-pm-muted hover:text-pm-text hover:bg-pm-dark transition-colors"
                         >
                             <ChevronLeft className="w-4 h-4" />
                         </button>
-                        <span className="text-xs font-mono text-pm-text min-w-[130px] text-center">{monthLabel}</span>
+                        <span className="text-sm text-pm-text min-w-[8.5rem] text-center" aria-live="polite">{monthLabel}</span>
                         <button
+                            type="button"
+                            aria-label="Next month"
                             onClick={() => setCalendarMonth((p) => {
                                 const m = p.month + 1;
                                 return m > 11 ? { year: p.year + 1, month: 0 } : { ...p, month: m };
                             })}
-                            className="text-pm-muted hover:text-pm-text transition-colors"
+                            className="p-2 rounded-md text-pm-muted hover:text-pm-text hover:bg-pm-dark transition-colors"
                         >
                             <ChevronRight className="w-4 h-4" />
                         </button>
                     </div>
                 </div>
 
-                <div className="p-3">
+                <div className="p-2 sm:p-3">
                     {/* Day headers */}
-                    <div className="grid grid-cols-7 gap-1 mb-1">
+                    <div className="grid grid-cols-7 gap-1 mb-1" aria-hidden>
                         {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
-                            <div key={d} className="text-[10px] font-mono text-pm-subtle text-center py-1">{d}</div>
+                            <div key={d} className="text-[11px] text-pm-subtle text-center py-1">{d}</div>
                         ))}
                     </div>
 
@@ -302,29 +343,31 @@ export function MacroAgent() {
                             const events = eventsByDate[cell.dateStr] || [];
                             const isToday = cell.dateStr === todayStr;
                             const isSelected = cell.dateStr === selectedDate;
-                            const hasHigh = events.some((e) => e.impact === "high");
-                            const hasMedium = events.some((e) => e.impact === "medium");
+                            const impacts = (["high", "medium", "low"] as const).filter((lvl) => events.some((e) => e.impact === lvl));
 
                             return (
                                 <button
                                     key={cell.dateStr}
+                                    type="button"
                                     onClick={() => setSelectedDate(isSelected ? null : cell.dateStr)}
-                                    className={`relative rounded-md p-1.5 text-center transition-all min-h-[40px] ${
-                                        isSelected ? "bg-pm-gold/15 border border-pm-gold/40" :
-                                        isToday ? "bg-pm-border/20 border border-pm-border/50" :
-                                        events.length ? "hover:bg-pm-border/10 border border-transparent" :
-                                        "border border-transparent"
+                                    aria-pressed={isSelected}
+                                    aria-label={`${cell.dateStr}${events.length ? `, ${events.length} release${events.length > 1 ? "s" : ""}` : ""}`}
+                                    className={`relative rounded-md p-1.5 text-center transition-colors min-h-[42px] border ${
+                                        isSelected ? "bg-pm-gold/15 border-pm-gold/40" :
+                                        isToday ? "bg-pm-dark border-pm-border" :
+                                        events.length ? "hover:bg-pm-dark border-transparent" :
+                                        "border-transparent"
                                     }`}
                                 >
-                                    <span className={`text-xs font-mono ${isToday ? "text-pm-gold font-bold" : "text-pm-muted"}`}>
+                                    <span className={`type-data text-xs ${isToday ? "text-pm-gold font-bold" : "text-pm-muted"}`}>
                                         {cell.day}
                                     </span>
-                                    {events.length > 0 && (
-                                        <div className="flex justify-center gap-0.5 mt-0.5">
-                                            {hasHigh && <div className="w-1.5 h-1.5 rounded-full bg-pm-red" />}
-                                            {hasMedium && <div className="w-1.5 h-1.5 rounded-full bg-yellow-400" />}
-                                            {!hasHigh && !hasMedium && <div className="w-1.5 h-1.5 rounded-full bg-pm-muted" />}
-                                        </div>
+                                    {impacts.length > 0 && (
+                                        <span className="flex justify-center gap-0.5 mt-0.5" aria-hidden>
+                                            {impacts.map((lvl) => (
+                                                <span key={lvl} className={`w-1.5 h-1.5 rounded-full ${IMPACT_DOT[lvl]}`} />
+                                            ))}
+                                        </span>
                                     )}
                                 </button>
                             );
@@ -332,88 +375,72 @@ export function MacroAgent() {
                     </div>
 
                     {/* Legend */}
-                    <div className="flex items-center gap-4 mt-3 pt-2 border-t border-pm-border/20">
-                        <div className="flex items-center gap-1.5">
-                            <div className="w-2 h-2 rounded-full bg-pm-red" />
-                            <span className="text-[10px] text-pm-muted font-mono">High Impact</span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                            <div className="w-2 h-2 rounded-full bg-yellow-400" />
-                            <span className="text-[10px] text-pm-muted font-mono">Medium</span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                            <div className="w-2 h-2 rounded-full bg-pm-muted" />
-                            <span className="text-[10px] text-pm-muted font-mono">Low</span>
-                        </div>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-3 pt-2 border-t border-pm-border/60 text-[11px] text-pm-muted">
+                        {(["high", "medium", "low"] as const).map((lvl) => (
+                            <span key={lvl} className="inline-flex items-center gap-1.5 capitalize">
+                                <span className={`w-2 h-2 rounded-full ${IMPACT_DOT[lvl]}`} aria-hidden />
+                                {lvl} impact
+                            </span>
+                        ))}
+                        <span className="text-pm-subtle">Tap a date for releases</span>
                     </div>
 
                     {/* Selected date events */}
-                    {selectedDate && eventsByDate[selectedDate] && (
-                        <div className="mt-3 pt-3 border-t border-pm-border/20 space-y-3">
-                            <div className="text-xs font-mono text-pm-muted">
+                    {selectedDate && (
+                        <div className="mt-3 pt-3 border-t border-pm-border/60 space-y-3">
+                            <div className="text-xs text-pm-muted">
                                 {new Date(selectedDate + "T12:00:00").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}
                             </div>
-                            {eventsByDate[selectedDate].map((evt, i) => {
+                            {!eventsByDate[selectedDate] && (
+                                <p className="text-sm text-pm-subtle">No scheduled releases.</p>
+                            )}
+                            {(eventsByDate[selectedDate] ?? []).map((evt, i) => {
                                 const hasData = evt.previous != null || evt.forecast != null || evt.actual != null;
-                                const beat = evt.actual != null && evt.forecast != null && evt.actual > evt.forecast;
-                                const miss = evt.actual != null && evt.forecast != null && evt.actual < evt.forecast;
-                                const inline = beat ? "BEAT" : miss ? "MISS" : evt.actual != null ? "IN LINE" : null;
+                                // Above/below forecast is reported without a color: a hot CPI print
+                                // "beats" its forecast and is still bad news for markets.
+                                const vsForecast =
+                                    evt.actual == null || evt.forecast == null
+                                        ? null
+                                        : evt.actual > evt.forecast
+                                          ? "Above forecast"
+                                          : evt.actual < evt.forecast
+                                            ? "Below forecast"
+                                            : "In line";
                                 const u = evt.unit || "";
                                 const isPast = selectedDate < todayStr;
+                                const status = vsForecast ?? (isPast && evt.actual == null ? "Released" : `${evt.impact} impact`);
 
                                 return (
-                                    <div key={i} className="bg-pm-border/5 rounded-lg overflow-hidden">
+                                    <div key={i} className="bg-pm-dark/60 rounded-lg overflow-hidden">
                                         <div className="flex items-center gap-3 px-4 py-2.5">
-                                            <div className={`w-2 h-2 rounded-full flex-shrink-0 ${
-                                                evt.impact === "high" ? "bg-pm-red" :
-                                                evt.impact === "medium" ? "bg-yellow-400" : "bg-pm-muted"
-                                            }`} />
+                                            <span className={`w-2 h-2 rounded-full flex-shrink-0 ${IMPACT_DOT[evt.impact] ?? IMPACT_DOT.low}`} aria-hidden />
                                             <span className="text-sm font-semibold text-pm-text">{evt.title}</span>
-                                            {inline && (
-                                                <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded ml-auto ${
-                                                    beat ? "bg-pm-green/10 text-pm-green" :
-                                                    miss ? "bg-pm-red/10 text-pm-red" :
-                                                    "bg-pm-border/20 text-pm-muted"
-                                                }`}>
-                                                    {inline}
-                                                </span>
-                                            )}
-                                            {!inline && (
-                                                <span className={`text-[10px] font-mono uppercase ml-auto ${
-                                                    isPast && evt.actual == null ? "text-pm-subtle" :
-                                                    evt.impact === "high" ? "text-pm-red" :
-                                                    evt.impact === "medium" ? "text-yellow-400" : "text-pm-subtle"
-                                                }`}>
-                                                    {isPast && evt.actual == null ? "released" : evt.impact}
-                                                </span>
-                                            )}
+                                            <span className="ml-auto shrink-0 text-xs text-pm-muted capitalize">{status}</span>
                                         </div>
 
                                         {hasData && (
-                                            <div className="px-4 pb-4 pt-1 grid grid-cols-3 gap-4">
-                                                <div className="bg-pm-black/40 rounded-lg px-3 py-2.5 text-center">
-                                                    <div className="text-[11px] font-mono text-pm-muted uppercase tracking-wider mb-1">Previous</div>
-                                                    <div className="text-lg font-mono font-semibold text-pm-text">
-                                                        {evt.previous != null ? `${evt.previous}${u}` : "—"}
+                                            <dl className="px-4 pb-4 pt-1 grid grid-cols-3 gap-2 sm:gap-4">
+                                                {[
+                                                    { label: "Previous", value: evt.previous },
+                                                    { label: "Forecast", value: evt.forecast },
+                                                    { label: "Actual", value: evt.actual },
+                                                ].map(({ label, value }) => (
+                                                    <div key={label} className="bg-pm-black/40 rounded-lg px-2 sm:px-3 py-2.5 text-center">
+                                                        <dt className="text-[11px] text-pm-muted mb-1">{label}</dt>
+                                                        <dd
+                                                            className={`type-data text-lg ${
+                                                                value == null
+                                                                    ? "text-pm-subtle"
+                                                                    : label === "Actual"
+                                                                      ? "text-pm-text font-bold"
+                                                                      : "text-pm-muted font-semibold"
+                                                            }`}
+                                                        >
+                                                            {value != null ? `${value}${u}` : "—"}
+                                                        </dd>
                                                     </div>
-                                                </div>
-                                                <div className="bg-pm-black/40 rounded-lg px-3 py-2.5 text-center">
-                                                    <div className="text-[11px] font-mono text-pm-muted uppercase tracking-wider mb-1">Forecast</div>
-                                                    <div className="text-lg font-mono font-semibold text-pm-text">
-                                                        {evt.forecast != null ? `${evt.forecast}${u}` : "—"}
-                                                    </div>
-                                                </div>
-                                                <div className="bg-pm-black/40 rounded-lg px-3 py-2.5 text-center">
-                                                    <div className="text-[11px] font-mono text-pm-muted uppercase tracking-wider mb-1">Actual</div>
-                                                    <div className={`text-lg font-mono font-bold ${
-                                                        evt.actual == null ? "text-pm-subtle" :
-                                                        beat ? "text-pm-green" :
-                                                        miss ? "text-pm-red" : "text-pm-text"
-                                                    }`}>
-                                                        {evt.actual != null ? `${evt.actual}${u}` : "—"}
-                                                    </div>
-                                                </div>
-                                            </div>
+                                                ))}
+                                            </dl>
                                         )}
                                     </div>
                                 );
@@ -421,7 +448,7 @@ export function MacroAgent() {
                         </div>
                     )}
                 </div>
-            </div>
+            </section>
         </div>
     );
 }

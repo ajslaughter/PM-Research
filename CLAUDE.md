@@ -78,7 +78,7 @@ Two article generators (Claude primary, Gemini fallback):
 
 - Path alias: `@/*` maps to `./src/*`
 - App Router: server components by default, `"use client"` only when needed
-- API routes at `src/app/api/[endpoint]/route.ts` (20 total endpoints)
+- API routes at `src/app/api/[endpoint]/route.ts` (17 total endpoints)
 - Rate limiting is in-memory (`src/lib/security.ts`) — unreliable on Vercel serverless
 - In-memory price cache has the same serverless caveat
 - External API responses (Alpaca, CoinGecko, Yahoo Finance) are not schema-validated

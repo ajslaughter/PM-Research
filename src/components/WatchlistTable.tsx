@@ -349,33 +349,47 @@ export default function WatchlistTable({ watchlistId }: WatchlistTableProps) {
                     </caption>
                     <thead>
                         <tr className="text-xs text-pm-muted border-b border-pm-border">
-                            <th scope="col" className="font-medium px-4 py-3">Holding</th>
+                            <th scope="col" className="font-medium px-3 sm:px-4 py-3">Holding</th>
                             <th scope="col" className="font-medium px-4 py-3 hidden lg:table-cell">Asset class</th>
                             <th scope="col" className="font-medium px-4 py-3 text-right hidden md:table-cell">Weight</th>
                             <th scope="col" className="font-medium px-4 py-3 text-right hidden md:table-cell">
                                 {formatNoteDate(BASELINE_DATE, false)} close
                             </th>
-                            <th scope="col" className="font-medium px-4 py-3 text-right">Price</th>
-                            <th scope="col" className="font-medium px-4 py-3 text-right">Day</th>
-                            <th scope="col" className="font-medium px-4 py-3 text-right">YTD</th>
+                            <th scope="col" className="font-medium px-3 sm:px-4 py-3 text-right">
+                                Price<span className="sm:hidden"> / day</span>
+                            </th>
+                            <th scope="col" className="font-medium px-4 py-3 text-right hidden sm:table-cell">Day</th>
+                            <th scope="col" className="font-medium px-3 sm:px-4 py-3 text-right">YTD</th>
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-pm-border">
                         {liveWatchlist.map((position) => (
                             <tr key={position.ticker} className="hover:bg-pm-dark transition-colors">
-                                <th scope="row" className="px-4 py-3.5 font-normal">
-                                    {/* Ticker links to its chart (/charts/[symbol]) */}
+                                <th scope="row" className="px-3 sm:px-4 py-3.5 font-normal">
+                                    {/* Ticker and name link to the chart (/charts/[symbol]): one big tap target on phones */}
                                     <Link
                                         href={`/charts/${encodeURIComponent(position.ticker)}`}
-                                        className="block type-condensed font-bold text-base text-pm-text hover:text-pm-gold transition-colors"
+                                        className="group block"
                                         title={`Chart ${position.ticker}`}
                                     >
-                                        {position.ticker}
+                                        <span className="block type-condensed font-bold text-base text-pm-text group-hover:text-pm-gold transition-colors">
+                                            {position.ticker}
+                                        </span>
+                                        <span className="block text-xs text-pm-muted max-w-[8.5rem] sm:max-w-none truncate">
+                                            {position.name}
+                                        </span>
                                     </Link>
-                                    <span className="block text-xs text-pm-muted max-w-[9rem] sm:max-w-none truncate">{position.name}</span>
-                                    <span className="hidden sm:block text-xs text-pm-subtle">
-                                        {loading ? <Skeleton className="w-14 h-3" /> : `Mkt cap ${formatMarketCap(position.marketCap)}`}
-                                    </span>
+                                    {loading ? (
+                                        <span className="hidden sm:block">
+                                            <Skeleton className="w-14 h-3" />
+                                        </span>
+                                    ) : (
+                                        position.marketCap !== null && (
+                                            <span className="hidden sm:block text-xs text-pm-subtle">
+                                                Mkt cap {formatMarketCap(position.marketCap)}
+                                            </span>
+                                        )
+                                    )}
                                 </th>
                                 <td className="px-4 py-3.5 text-sm text-pm-muted hidden lg:table-cell">
                                     {position.assetClass}
@@ -386,13 +400,19 @@ export default function WatchlistTable({ watchlistId }: WatchlistTableProps) {
                                 <td className="px-4 py-3.5 text-right type-data text-sm text-pm-muted hidden md:table-cell">
                                     {formatPrice(position.yearlyClose)}
                                 </td>
-                                <td className="px-4 py-3.5 text-right type-data text-sm text-pm-text">
+                                <td className="px-3 sm:px-4 py-3.5 text-right type-data text-sm text-pm-text">
                                     {loading ? <Skeleton className="w-16" /> : formatPrice(position.currentPrice)}
+                                    {/* Phones: day change sits under the price so YTD always fits */}
+                                    {!loading && (
+                                        <span className={`sm:hidden block text-xs ${directionClass(position.dayChange)}`}>
+                                            {formatPct(position.dayChange)}
+                                        </span>
+                                    )}
                                 </td>
-                                <td className={`px-4 py-3.5 text-right type-data text-sm ${directionClass(position.dayChange)}`}>
+                                <td className={`px-4 py-3.5 text-right type-data text-sm hidden sm:table-cell ${directionClass(position.dayChange)}`}>
                                     {loading ? <Skeleton className="w-12" /> : formatPct(position.dayChange)}
                                 </td>
-                                <td className={`px-4 py-3.5 text-right type-data text-sm font-semibold ${directionClass(position.returnPercent)}`}>
+                                <td className={`px-3 sm:px-4 py-3.5 text-right type-data text-sm font-semibold ${directionClass(position.returnPercent)}`}>
                                     {loading ? <Skeleton className="w-14" /> : formatPct(position.returnPercent)}
                                 </td>
                             </tr>

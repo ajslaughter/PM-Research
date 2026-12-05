@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import WatchlistTable from "@/components/WatchlistTable";
 import { WatchlistErrorBoundary } from "@/components/ErrorBoundary";
 import { useAdmin } from "@/context/AdminContext";
@@ -13,6 +13,21 @@ export default function WatchlistPage() {
     const { rows, isLoading: boardLoading, lastFetch } = useWatchlistBoard();
 
     const selectedWatchlist = watchlists.find((p) => p.id === activeWatchlistId) || watchlists[0];
+    const pickerRef = useRef<HTMLDivElement>(null);
+
+    // Phones show the picker as one scrolling row: bring the active list into view
+    // (a deep link from the home board can point at a list that starts off-screen).
+    useEffect(() => {
+        const row = pickerRef.current;
+        if (!row || row.scrollWidth <= row.clientWidth) return;
+        const active = row.querySelector<HTMLElement>('[aria-pressed="true"]');
+        if (!active) return;
+        const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        row.scrollTo({
+            left: active.offsetLeft - (row.clientWidth - active.offsetWidth) / 2,
+            behavior: reduceMotion ? "auto" : "smooth",
+        });
+    }, [selectedWatchlist?.id]);
 
     // Deep link from the home board: /watchlist?list=<id>
     useEffect(() => {
@@ -52,9 +67,10 @@ export default function WatchlistPage() {
 
             {/* Watchlist picker */}
             <div
+                ref={pickerRef}
                 role="group"
                 aria-label="Choose a watchlist"
-                className="-mx-5 px-5 sm:mx-0 sm:px-0 flex sm:grid sm:grid-cols-2 lg:grid-cols-3 gap-2 overflow-x-auto pb-1 sm:overflow-visible snap-x"
+                className="relative -mx-5 px-5 scroll-px-5 sm:mx-0 sm:px-0 flex sm:grid sm:grid-cols-2 lg:grid-cols-3 gap-2 overflow-x-auto pb-1 sm:overflow-visible snap-x [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             >
                 {watchlists.map((watchlist) => {
                     const active = watchlist.id === selectedWatchlist.id;
@@ -64,7 +80,7 @@ export default function WatchlistPage() {
                             key={watchlist.id}
                             aria-pressed={active}
                             onClick={() => choose(watchlist.id)}
-                            className={`snap-start shrink-0 min-w-[11rem] sm:min-w-0 text-left rounded-md border px-4 py-3 transition-colors ${
+                            className={`snap-start shrink-0 w-[15.5rem] sm:w-auto min-w-0 text-left rounded-md border px-4 py-3 transition-colors ${
                                 active
                                     ? "border-pm-gold bg-pm-dark"
                                     : "border-pm-border bg-pm-charcoal hover:border-pm-subtle"
