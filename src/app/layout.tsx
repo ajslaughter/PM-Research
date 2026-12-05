@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import { Archivo } from "next/font/google";
 import "./globals.css";
@@ -21,6 +21,17 @@ export const metadata: Metadata = {
     description:
         "Thematic watchlists and research on the companies building AI, robotics, energy, space, quantum and biotech, with live prices and PM Scores.",
     keywords: ["stock research", "thematic watchlists", "AI stocks", "PM Score"],
+    applicationName: "PM Research",
+    appleWebApp: { capable: true, title: "PM Research", statusBarStyle: "black" },
+    formatDetection: { telephone: false },
+};
+
+// Browser chrome (Android toolbar, iOS overscroll) matches the page instead of flashing white
+export const viewport: Viewport = {
+    width: "device-width",
+    initialScale: 1,
+    themeColor: "#0E1216",
+    colorScheme: "dark",
 };
 
 export default function RootLayout({
@@ -44,8 +55,13 @@ export default function RootLayout({
                                 <div className="max-w-6xl mx-auto px-5 sm:px-6 py-8 pb-24 md:pb-8 flex flex-col md:flex-row md:items-center justify-between gap-4 text-sm text-pm-muted">
                                     <p>
                                         <span className="text-pm-text font-semibold">PM Research</span>
-                                        <span className="mx-2 text-pm-border">/</span>
-                                        Research, not investment advice. © {year}
+                                        <span className="hidden sm:inline mx-2 text-pm-border" aria-hidden>
+                                            /
+                                        </span>
+                                        <span className="block sm:inline mt-1 sm:mt-0">
+                                            Research, not investment advice.{" "}
+                                            <span className="whitespace-nowrap">© {year}</span>
+                                        </span>
                                     </p>
                                     <nav className="flex items-center gap-6" aria-label="Legal">
                                         <Link href="/pricing" className="hover:text-pm-text transition-colors">

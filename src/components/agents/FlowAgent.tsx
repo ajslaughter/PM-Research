@@ -82,7 +82,9 @@ export function FlowAgent() {
             const json = await res.json();
             setFlowData(json.data);
         } catch (err: any) {
-            setError(err.message || "Failed to fetch options data");
+            const message = err?.message;
+            // Network-level failures surface as "fetch failed" / "Failed to fetch": say it plainly instead
+            setError(message && !/fetch/i.test(message) ? message : "Options data isn't available right now. Try again in a minute.");
         } finally {
             setLoading(false);
         }
@@ -99,12 +101,12 @@ export function FlowAgent() {
                         value={ticker}
                         onChange={(e) => setTicker(e.target.value.toUpperCase())}
                         onKeyDown={(e) => e.key === "Enter" && runFlow()}
-                        className="flex-1 px-4 py-2.5 bg-pm-black/50 border border-pm-border/50 rounded-lg text-sm text-pm-text font-mono placeholder:text-pm-subtle focus:outline-none focus:border-pm-gold"
+                        className="flex-1 min-w-0 px-4 py-2.5 bg-pm-black/50 border border-pm-border/50 rounded-lg text-sm text-pm-text font-mono placeholder:text-pm-subtle focus:outline-none focus:border-pm-gold"
                     />
                     <button
                         onClick={() => runFlow()}
                         disabled={loading || !ticker.trim()}
-                        className="px-5 py-2.5 bg-pm-gold text-pm-black text-sm font-semibold rounded-md hover:bg-[#F3C863] transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                        className="shrink-0 px-5 py-2.5 bg-pm-gold text-pm-black text-sm font-semibold rounded-md hover:bg-[#F3C863] transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
                     >
                         {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
                         Scan
@@ -129,14 +131,14 @@ export function FlowAgent() {
             {loading && (
                 <div className="flex items-center justify-center py-12 gap-3">
                     <Loader2 className="w-5 h-5 animate-spin text-pm-gold" />
-                    <span className="text-sm text-pm-muted font-mono">Fetching options chain...</span>
+                    <span className="text-sm text-pm-muted">Fetching options chain…</span>
                 </div>
             )}
 
             {/* Error */}
             {error && (
-                <div className="bg-pm-red/5 border border-pm-red/20 rounded-lg px-4 py-3">
-                    <p className="text-sm text-pm-red font-mono">{error}</p>
+                <div className="rounded-lg border border-pm-border bg-pm-black/30 px-4 py-3" role="status">
+                    <p className="text-sm text-pm-muted">{error}</p>
                 </div>
             )}
 
@@ -154,8 +156,8 @@ export function FlowAgent() {
 
                     {/* Expiry Selector */}
                     {flowData.expirations?.length > 0 && (
-                        <div className="flex items-center gap-3">
-                            <span className="text-xs font-mono text-pm-text uppercase tracking-wider font-semibold">Expiry</span>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                            <span className="text-xs text-pm-muted font-medium">Expiry</span>
                             <div className="relative">
                                 <select
                                     value={selectedExpiry ?? ""}

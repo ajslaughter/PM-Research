@@ -66,14 +66,14 @@ export async function POST(req: NextRequest) {
         if (!res.ok) {
             // Invalidate cache and retry once
             cachedCrumb = null;
-            return NextResponse.json({ error: `Failed to fetch options for ${symbol}` }, { status: 502 });
+            return NextResponse.json({ error: `Options data for ${symbol} isn't available right now. Try again in a minute.` }, { status: 502 });
         }
 
         const raw = await res.json();
         const result = raw.optionChain?.result?.[0];
 
         if (!result || !result.options?.length) {
-            return NextResponse.json({ error: `No options data for ${symbol}` }, { status: 404 });
+            return NextResponse.json({ error: `No listed options found for ${symbol}.` }, { status: 404 });
         }
 
         const quote = result.quote;
@@ -179,6 +179,8 @@ export async function POST(req: NextRequest) {
 
         return NextResponse.json({ data });
     } catch (error: any) {
-        return NextResponse.json({ error: error.message || "Options fetch failed" }, { status: 500 });
+        // Log the cause; show people a sentence, not "fetch failed"
+        console.error("Options flow error:", error?.message || error);
+        return NextResponse.json({ error: "Options data isn't available right now. Try again in a minute." }, { status: 500 });
     }
 }

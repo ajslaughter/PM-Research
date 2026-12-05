@@ -37,10 +37,21 @@ function NoteReader({ note, onClose }: { note: ResearchNote; onClose: () => void
                 aria-modal="true"
                 aria-labelledby="note-title"
                 onClick={(e) => e.stopPropagation()}
-                className="relative max-w-4xl mx-auto bg-pm-charcoal border border-pm-border rounded-lg overflow-hidden"
+                className="relative max-w-4xl mx-auto bg-pm-charcoal border border-pm-border rounded-lg"
             >
+                {/* Sticky, zero-height rail: the close button stays reachable deep into a long note */}
+                <div className="sticky top-0 z-10 h-0 flex items-start justify-end">
+                    <button
+                        ref={closeRef}
+                        onClick={onClose}
+                        aria-label="Close note"
+                        className="mt-3 mr-3 p-2 rounded-md border border-pm-border bg-pm-charcoal/90 backdrop-blur text-pm-muted hover:text-pm-text hover:bg-pm-dark transition-colors"
+                    >
+                        <X className="w-5 h-5" />
+                    </button>
+                </div>
                 <header className="px-5 sm:px-10 pt-8 pb-6 border-b border-pm-border">
-                    <p className="text-sm text-pm-muted pr-10">
+                    <p className="text-sm text-pm-muted pr-12">
                         {formatNoteDate(note.date)}
                         {note.linkedWatchlist ? `, ${note.linkedWatchlist}` : ""}
                         {note.readTime ? `, ${note.readTime} read` : ""}
@@ -48,14 +59,6 @@ function NoteReader({ note, onClose }: { note: ResearchNote; onClose: () => void
                     <h2 id="note-title" className="mt-2 type-display font-bold text-3xl sm:text-[40px] leading-[1] text-pm-text text-balance">
                         {note.title}
                     </h2>
-                    <button
-                        ref={closeRef}
-                        onClick={onClose}
-                        aria-label="Close note"
-                        className="absolute top-4 right-4 p-2 rounded-md text-pm-muted hover:text-pm-text hover:bg-pm-dark transition-colors"
-                    >
-                        <X className="w-5 h-5" />
-                    </button>
                 </header>
 
                 <div className="grid md:grid-cols-[1fr_240px]">
@@ -144,15 +147,31 @@ export default function ResearchFeed({ category = "All" }: ResearchFeedProps) {
         }
     }, [researchNotes]);
 
+    // Opening a note adds a history entry, so the phone's back button or swipe closes
+    // the reader instead of leaving the page. (Next 14.1+ syncs native pushState with its router.)
     const open = (note: ResearchNote) => {
         setSelectedNote(note);
-        window.history.replaceState(null, "", `/research?note=${note.id}`);
+        window.history.pushState({ pmNote: note.id }, "", `/research?note=${note.id}`);
     };
 
     const close = useCallback(() => {
-        setSelectedNote(null);
-        window.history.replaceState(null, "", "/research");
+        if (window.history.state?.pmNote) {
+            window.history.back(); // the popstate handler below clears the reader
+        } else {
+            // Arrived on a deep link: there's no entry of ours to pop
+            setSelectedNote(null);
+            window.history.replaceState(null, "", "/research");
+        }
     }, []);
+
+    useEffect(() => {
+        const onPop = () => {
+            const id = new URLSearchParams(window.location.search).get("note");
+            setSelectedNote(id ? researchNotes.find((n) => n.id === id) ?? null : null);
+        };
+        window.addEventListener("popstate", onPop);
+        return () => window.removeEventListener("popstate", onPop);
+    }, [researchNotes]);
 
     const notes = researchNotes
         .filter((note) => category === "All" || note.category === category)

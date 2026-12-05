@@ -70,7 +70,7 @@ export default function LandingPage() {
     return (
         <div className="max-w-6xl mx-auto px-5 sm:px-6">
             <section className="grid lg:grid-cols-[5fr_7fr] gap-10 lg:gap-14 pt-12 sm:pt-16 lg:pt-20 pb-16">
-                <div className="lg:self-center">
+                <div className="lg:self-start lg:sticky lg:top-28">
                     <h1 className="type-display font-extrabold text-[44px] sm:text-6xl lg:text-[64px] leading-[0.92] text-pm-text text-balance">
                         Frontier tech research, tracked live
                     </h1>
